@@ -89,11 +89,8 @@ class PluginVirusTotal(Plugin):
         if hasattr(args, 'subcommand'):
             if args.subcommand in ('check', 'similar'):
                 apikey, api_type = self.get_config()
-                if api_type == 'private':
-                    vt = PrivateApi(apikey)
-                else:
-                    vt = PublicApi(apikey)
                 if args.subcommand == 'check':
+                    vt = PrivateApi(apikey) if api_type == 'private' else PublicApi(apikey)
                     with open(args.PEFILE, 'rb') as f:
                         data = f.read()
                     m = hashlib.sha256()
@@ -127,6 +124,8 @@ class PluginVirusTotal(Plugin):
                     if api_type != 'private':
                         print('I am sorry, you need a private VT access to do that')
                         sys.exit(1)
+                    # file_search is only available in the private API
+                    vt = PrivateApi(apikey)
                     with open(args.PEFILE, 'rb') as f:
                         data = f.read()
                     m = hashlib.sha256()

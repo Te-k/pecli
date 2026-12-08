@@ -54,6 +54,10 @@ unfixable = ["B"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
-[tool.mypy]
-ignore_missing_imports = true
-exclude = ["^build/", "^dist/", "venv/"]
+[tool.ty.src]
+exclude = ["build/", "dist/", "**/venv/"]
+
+[tool.ty.analysis]
+# yara is a compiled extension without type stubs,
+# tomli is only installed on Python < 3.11
+allowed-unresolved-imports = ["yara", "tomli"]

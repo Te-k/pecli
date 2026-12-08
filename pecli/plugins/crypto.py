@@ -27,7 +27,7 @@ class PluginCrypto(Plugin):
             for match in matches:
                 paddr = match.strings[0].instances[0].offset
                 section, vaddr = convert_physical_addr(pe, paddr)
-                if section:
+                if section is not None and vaddr is not None:
                     print("Found : {} at {} ({} - {})".format(
                         match.rule,
                         hex(paddr),

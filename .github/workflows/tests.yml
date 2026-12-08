@@ -6,11 +6,17 @@ on:
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       matrix:
-        # yara-python only publishes wheels up to Python 3.13
-        python-version: ["3.9.1", "3.13.18"]
+        include:
+          # Oldest supported Python. Python 3.9 is end-of-life: setup-python
+          # has no 3.9 build for Ubuntu 26.04 (ubuntu-latest), use 24.04
+          - python-version: "3.9"
+            os: ubuntu-24.04
+          # yara-python only publishes wheels up to Python 3.13
+          - python-version: "3.13.18"
+            os: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4

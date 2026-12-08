@@ -1,0 +1,22 @@
+name: ty
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ty:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          # yara-python only publishes wheels up to Python 3.13
+          python-version: "3.13"
+      - name: Install dependencies
+        # Dependencies are needed for ty to resolve their types (lief...)
+        run: pip install . ty
+      - name: ty
+        run: ty check --python "$(which python)"

@@ -2,7 +2,7 @@ PWD = $(shell pwd)
 
 check:
 	ruff check .
-	mypy .
+	ty check
 
 test:
 	python3 -m pytest
