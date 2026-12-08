@@ -3,6 +3,7 @@ import os
 
 import yara
 
+from pecli.lib.utils import convert_physical_addr
 from pecli.paths import data_path
 from pecli.plugins.base import Plugin
 
@@ -13,16 +14,6 @@ class PluginCrypto(Plugin):
 
     def add_arguments(self, parser):
         self.parser = parser
-
-    def convert_physical_addr(self, pe, addr):
-        """
-        Convert a physical address into its logical address
-        """
-        for s in pe.sections:
-            if (addr >= s.PointerToRawData) and (addr <= s.PointerToRawData + s.SizeOfRawData):
-                vaddr = pe.OPTIONAL_HEADER.ImageBase + addr - s.PointerToRawData + s.VirtualAddress
-                return (s.Name.decode('utf-8', 'ignore').strip('\x00'), vaddr)
-        return (None, None)
 
     def run(self, args, pe, data):
         crypto_db = data_path("yara-crypto.yar")
@@ -35,7 +26,7 @@ class PluginCrypto(Plugin):
         if len(matches) > 0:
             for match in matches:
                 paddr = match.strings[0].instances[0].offset
-                section, vaddr = self.convert_physical_addr(pe, paddr)
+                section, vaddr = convert_physical_addr(pe, paddr)
                 if section:
                     print("Found : {} at {} ({} - {})".format(
                         match.rule,

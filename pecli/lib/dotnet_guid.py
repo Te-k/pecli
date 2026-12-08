@@ -2,6 +2,10 @@ import datetime
 import re
 import struct
 
+import lief
+
+from pecli.lib.utils import section_name
+
 """
 Script imported and adapted from
 https://github.com/cylance/GetNETGUIDs/blob/master/getnetguids.py
@@ -37,14 +41,14 @@ def is_dot_net_assembly(pe):
     """
     identifies if a PE file is a .NET compiled binary
     """
-    return pe.OPTIONAL_HEADER.DATA_DIRECTORY[14].VirtualAddress != 0
+    return pe.data_directory(lief.PE.DataDirectory.TYPES.CLR_RUNTIME_HEADER).rva != 0
 
 
 def get_compiletime(pe):
     """
     Get compilation time from a PE file
     """
-    return datetime.datetime.fromtimestamp(pe.FILE_HEADER.TimeDateStamp)
+    return datetime.datetime.fromtimestamp(pe.header.time_date_stamps)
 
 
 def get_guid(pe, file_data):
@@ -53,7 +57,7 @@ def get_guid(pe, file_data):
     Code from https://github.com/cylance/GetNETGUIDs/blob/master/getnetguids.py
 
     input:
-        pefile: (PE file imported in pefile)
+        pe: (PE file parsed with lief)
         data: raw data of the file
     output: TBD
     """
@@ -63,13 +67,13 @@ def get_guid(pe, file_data):
     txt_start = None
     txt_end = None
     for section in pe.sections:
-        if section.Name.startswith(b".text\x00"):
-            txt_start = section.PointerToRawData
-            txt_end = txt_start + section.SizeOfRawData
+        if section_name(section) == ".text":
+            txt_start = section.pointerto_raw_data
+            txt_end = txt_start + section.sizeof_raw_data
 
     # Removed strict parsing and opted for simple searching method to support malformed assemblies
     text_section = file_data[txt_start:][:txt_end]
-    mdo = pe.get_offset_from_rva(struct.unpack("<IHHI", text_section[8:][:12])[-1])
+    mdo = pe.rva_to_offset(struct.unpack("<IHHI", text_section[8:][:12])[-1])
 
     if mdo < txt_start:
         offsets_to_test = [mdo]

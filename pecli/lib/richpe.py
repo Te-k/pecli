@@ -1,5 +1,8 @@
 import hashlib
 import struct
+from typing import List, Optional
+
+import lief
 
 # From https://github.com/RichHeaderResearch/RichPE/blob/master/spoof_check.py
 KNOWN_PRODUCT_IDS = {
@@ -249,7 +252,17 @@ KNOWN_PRODUCT_IDS = {
 }
 
 
-def get_richpe_info(pe):
+def _rich_entries(pe: lief.PE.Binary) -> List[lief.PE.RichEntry]:
+    """
+    Rich header entries in the order they are stored in the file
+    (lief lists them in reverse order)
+    """
+    if not pe.has_rich_header or pe.rich_header is None:
+        return []
+    return list(pe.rich_header.entries)[::-1]
+
+
+def get_richpe_info(pe: lief.PE.Binary) -> List[dict]:
     """
     Decode Rich PE information
     Based on
@@ -257,38 +270,24 @@ def get_richpe_info(pe):
     https://bytepointer.com/articles/the_microsoft_rich_header.htm
     https://www.ntcore.com/files/richsign.htm
     """
-    entries = []
-    for i in range(int(len(pe.RICH_HEADER.clear_data[16:]) / 8)):
-        version, prodid = struct.unpack('<HH', pe.RICH_HEADER.clear_data[16+i*8:16+i*8+4])
-        count = struct.unpack('<I', pe.RICH_HEADER.clear_data[16+i*8+4:16+i*8+8])[0]
-        if prodid in KNOWN_PRODUCT_IDS:
-            product = KNOWN_PRODUCT_IDS[prodid]
-        else:
-            product = None
+    entries: List[dict] = []
+    for entry in _rich_entries(pe):
         entries.append({
-            'version': version,
-            'prodid': prodid,
-            'count': count,
-            'product': product
+            'version': entry.build_id,
+            'prodid': entry.id,
+            'count': entry.count,
+            'product': KNOWN_PRODUCT_IDS.get(entry.id)
         })
     return entries
 
 
-def get_richpe_hash(pe):
-    """Computes the RichPE hash given a file path or data.
+def get_richpe_hash(pe: lief.PE.Binary) -> Optional[str]:
+    """Computes the RichPE hash of a PE file.
     If the RichPE hash is unable to be computed, returns None.
     Otherwise, returns the computed RichPE hash.
-    If both file_path and data are provided, file_path is used by default.
     Source : https://github.com/RichHeaderResearch/RichPE
     """
-    if pe.RICH_HEADER is None:
-        return None
-
-    # Get list of @Comp.IDs and counts from Rich header
-    # Elements in rich_fields at even indices are @Comp.IDs
-    # Elements in rich_fields at odd indices are counts
-    rich_fields = pe.RICH_HEADER.values
-    if len(rich_fields) % 2 != 0:
+    if not pe.has_rich_header:
         return None
 
     # The RichPE hash of a file is computed by computing the md5 of specific
@@ -296,25 +295,26 @@ def get_richpe_hash(pe):
     md5 = hashlib.md5()
 
     # Update hash using @Comp.IDs and masked counts from Rich header
-    while len(rich_fields):
-        compid = rich_fields.pop(0)
-        count = rich_fields.pop(0)
+    for entry in _rich_entries(pe):
+        compid = (entry.id << 16) | entry.build_id
+        count = entry.count
         mask = 2 ** (count.bit_length() // 2 + 1) - 1
         count |= mask
         md5.update(struct.pack("<L", compid))
         md5.update(struct.pack("<L", count))
 
     # Update hash using metadata from the PE header
-    md5.update(struct.pack("<L", pe.FILE_HEADER.Machine))
-    md5.update(struct.pack("<L", pe.FILE_HEADER.Characteristics))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.Subsystem))
-    md5.update(struct.pack("<B", pe.OPTIONAL_HEADER.MajorLinkerVersion))
-    md5.update(struct.pack("<B", pe.OPTIONAL_HEADER.MinorLinkerVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MajorOperatingSystemVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MinorOperatingSystemVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MajorImageVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MinorImageVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MajorSubsystemVersion))
-    md5.update(struct.pack("<L", pe.OPTIONAL_HEADER.MinorSubsystemVersion))
+    oh = pe.optional_header
+    md5.update(struct.pack("<L", pe.header.machine.value))
+    md5.update(struct.pack("<L", pe.header.characteristics))
+    md5.update(struct.pack("<L", oh.subsystem.value))
+    md5.update(struct.pack("<B", oh.major_linker_version))
+    md5.update(struct.pack("<B", oh.minor_linker_version))
+    md5.update(struct.pack("<L", oh.major_operating_system_version))
+    md5.update(struct.pack("<L", oh.minor_operating_system_version))
+    md5.update(struct.pack("<L", oh.major_image_version))
+    md5.update(struct.pack("<L", oh.minor_image_version))
+    md5.update(struct.pack("<L", oh.major_subsystem_version))
+    md5.update(struct.pack("<L", oh.minor_subsystem_version))
 
     return md5.hexdigest()

@@ -1,6 +1,7 @@
 #! /usr/bin/env python
-import pefile
+import lief
 
+from pecli.lib.utils import load_pe
 from pecli.plugins.base import Plugin
 
 
@@ -20,13 +21,27 @@ class PluginSig(Plugin):
         parser_b.set_defaults(subcommand='extract')
         self.parser = parser
 
+    def load(self, path):
+        with open(path, 'rb') as f:
+            data = f.read()
+        pe = load_pe(data)
+        if pe is None:
+            print("Invalid PE file")
+        return pe, data
+
+    def signature_address(self, pe):
+        """
+        File offset of the certificate table (0 if the file is not signed)
+        """
+        return pe.data_directory(lief.PE.DataDirectory.TYPES.CERTIFICATE_TABLE).rva
+
     def run(self, args):
         if hasattr(args, 'subcommand'):
             if args.subcommand == 'info':
-                pe = pefile.PE(args.PEFILE)
-                address = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
-                        pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_SECURITY']].VirtualAddress
-                if address == 0:
+                pe, data = self.load(args.PEFILE)
+                if pe is None:
+                    return
+                if self.signature_address(pe) == 0:
                     print("This PE file is not signed")
                 else:
                     print("This PE file is signed")
@@ -36,19 +51,18 @@ class PluginSig(Plugin):
                     output = args.output
                 else:
                     output = args.PEFILE + '.sig'
-                pe = pefile.PE(args.PEFILE)
+                pe, data = self.load(args.PEFILE)
+                if pe is None:
+                    return
 
-                address = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
-                        pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_SECURITY']].VirtualAddress
-                # size = pe.OPTIONAL_HEADER.DATA_DIRECTORY[
-                #         pefile.DIRECTORY_ENTRY['IMAGE_DIRECTORY_ENTRY_SECURITY']].Size
+                address = self.signature_address(pe)
                 if address == 0:
                     print('This PE file is not signed')
                 else:
-                    signature = pe.write()[address+8:]
-                    f = open(output, 'wb+')
-                    f.write(signature)
-                    f.close()
+                    # Skip the WIN_CERTIFICATE header (length, revision, type)
+                    signature = data[address+8:]
+                    with open(output, 'wb+') as f:
+                        f.write(signature)
             else:
                 self.parser.print_help()
         else:

@@ -1,6 +1,7 @@
 #! /usr/bin/env python
 import sys
 
+from pecli.lib.utils import resource_content, resource_node_name, section_data, section_name
 from pecli.plugins.base import Plugin
 
 
@@ -16,58 +17,60 @@ class PluginDump(Plugin):
         # TODO: feature to dump everything
         self.parser = parser
 
-    def resource(self, pe, level, r, target, debug):
-        """Recursive printing of resources"""
-        if hasattr(r, "data"):
-            if target[level] == str(r.name) or target[level] == str(r.id):
-                if debug:
-                    print("  " * level + "Found resource " + str(r.id))
-                # Found
-                offset = r.data.struct.OffsetToData
-                size = r.data.struct.Size
-                data = pe.get_memory_mapped_image()[offset:offset+size]
-                return data
-        else:
-            # directory
-            if target[level] == str(r.name) or target[level] == str(r.id):
-                if debug:
-                    print("  "*level + "Exploring directory " + str(r.id))
-                for r2 in r.directory.entries:
-                    res = self.resource(pe, level+1, r2, target, debug)
-                    if res:
-                        return res
-            else:
-                print("  "*level + "Directory " + str(r.id) + " not explored")
+    def resource(self, level, r, target, debug):
+        """
+        Recursive search of a resource
+        target is the list of names / ids of the path, when the path is
+        shorter than the resource tree, the first resource below is returned
+        """
+        name = resource_node_name(r)
+        if level < len(target) and target[level] != name:
+            if debug:
+                print("  " * level + "Directory " + name + " not explored")
+            return None
+        if r.is_data:
+            if debug:
+                print("  " * level + "Found resource " + name)
+            return resource_content(r)
+        # directory
+        if debug:
+            print("  " * level + "Exploring directory " + name)
+        for r2 in r.childs:
+            res = self.resource(level + 1, r2, target, debug)
+            if res is not None:
+                return res
+        return None
 
     def run(self, args, pe, data):
         if args.section:
             for s in pe.sections:
-                if args.section in s.Name.decode('utf-8'):
+                if args.section in section_name(s):
                     if args.output is None:
-                        output = s.Name.decode('utf-8').strip('\x00')[1:]
+                        output = section_name(s)[1:]
                     else:
                         output = args.output
                     with open(output, 'wb+') as f:
-                        f.write(s.get_data())
-                    print("Section %s written in %s" % (s.Name.decode('utf-8').strip('\x00'), output))
+                        f.write(section_data(s, data))
+                    print("Section %s written in %s" % (section_name(s), output))
                     sys.exit(0)
             print("Section not found")
         elif args.resource:
             search = args.resource.split("/")
             found = False
-            if hasattr(pe, 'DIRECTORY_ENTRY_RESOURCE'):
-                for r in pe.DIRECTORY_ENTRY_RESOURCE.entries:
-                    data = self.resource(pe, 0, r, search, args.debug)
-                    if data is not None:
+            if pe.has_resources and pe.resources is not None:
+                for r in pe.resources.childs:
+                    res = self.resource(0, r, search, args.debug)
+                    if res is not None:
                         found = True
                         if args.output is None:
                             output = args.resource.replace("/", "_")
                         else:
                             output = args.output
                         with open(output, 'wb+') as f:
-                            f.write(data)
-                        print("data found, size %i" % len(data))
+                            f.write(res)
+                        print("data found, size %i" % len(res))
                         print("Resource written in %s" % (output))
+                        break
             if not found:
                 print("This resource was not found")
         else:

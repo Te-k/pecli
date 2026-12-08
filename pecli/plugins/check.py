@@ -1,10 +1,12 @@
 #! /usr/bin/env python
-import copy
 import datetime
 import os
 
 import yara
 
+from pecli.lib.utils import (compile_time, convert_physical_addr, get_imphash, iter_resources, pe_size,
+                             resource_content, resource_node_name, section_data, section_entropy,
+                             section_name, tls_callbacks)
 from pecli.paths import data_path
 from pecli.plugins.base import Plugin
 
@@ -122,26 +124,8 @@ class PluginCheck(Plugin):
         "PYTHON27.DLL": "PY2EXE binary"
     }
 
-    def convert_physical_addr(self, pe, addr):
-        """
-        Convert a physical address into its logical address
-        """
-        for s in pe.sections:
-            if (addr >= s.PointerToRawData) and (addr <= s.PointerToRawData + s.SizeOfRawData):
-                vaddr = pe.OPTIONAL_HEADER.ImageBase + addr - s.PointerToRawData + s.VirtualAddress
-                return (s.Name.decode('utf-8', 'ignore').strip('\x00'), vaddr)
-        return (None, None)
-
-    def normal_section_name(self, section_name):
-        if isinstance(section_name, bytes):
-            n = section_name.decode('utf-8', 'ignore').strip('\x00')
-        else:
-            n = section_name.strip('\x00')
-        return n in self.normal_sections
-
     def check_abnormal_section_name(self, pe):
-        res = [x.Name.decode('utf-8', 'ignore').strip('\x00')
-               for x in pe.sections if not self.normal_section_name(x.Name)]
+        res = [section_name(x) for x in pe.sections if section_name(x) not in self.normal_sections]
         if len(res) > 0:
             print("[+] Abnormal section names: %s" % " ".join(res))
             return True
@@ -149,7 +133,7 @@ class PluginCheck(Plugin):
             return False
 
     def check_known_suspicious_sections(self, pe):
-        names = [x.Name.decode('utf-8', 'ignore').strip('\x00') for x in pe.sections]
+        names = [section_name(x) for x in pe.sections]
         res = list(filter(lambda x: x in self.know_suspicious_sections.keys(), names))
         if len(res) > 0:
             print("[+] Known malicious sections")
@@ -159,11 +143,12 @@ class PluginCheck(Plugin):
         else:
             return False
 
-    def check_section_entropy(self, pe):
+    def check_section_entropy(self, pe, data):
         res = []
         for s in pe.sections:
-            if s.get_entropy() < 1 or s.get_entropy() > 7:
-                res.append([s.Name.decode('utf-8', 'ignore').strip('\x00'), s.get_entropy()])
+            e = section_entropy(s, data)
+            if e < 1 or e > 7:
+                res.append([section_name(s), e])
 
         if len(res) > 0:
             if len(res) == 1:
@@ -178,7 +163,7 @@ class PluginCheck(Plugin):
 
     def check_imphash(self, pe):
         """Check imphash in a list of known import hashes"""
-        ih = pe.get_imphash()
+        ih = get_imphash(pe)
         if ih in self.imphashes:
             print("[+] Known suspicious import hash: %s" % (self.imphashes[ih]))
             return True
@@ -186,20 +171,21 @@ class PluginCheck(Plugin):
 
     def check_pe_size(self, pe, data):
         """Check for extra data in the PE file by comparing PE info and data size"""
-        length = max(map(lambda x: x.PointerToRawData + x.SizeOfRawData, pe.sections))
+        length = pe_size(pe)
         if length < len(data):
             print("[+] %i extra bytes in the file" % (len(data) - length))
             return True
         else:
             return False
 
-    def check_pe_sections(self, pe):
+    def check_pe_sections(self, pe, data):
         """Search for PE headers at the beginning of sections"""
         res = []
         for section in pe.sections:
-            if b"!This program cannot be run in DOS mode" in section.get_data()[:400] or\
-                    b"This program must be run under Win32" in section.get_data()[:400]:
-                res.append(section.Name.decode('utf-8').strip('\x00'))
+            start = section_data(section, data)[:400]
+            if b"!This program cannot be run in DOS mode" in start or\
+                    b"This program must be run under Win32" in start:
+                res.append(section_name(section))
 
         if len(res) > 0:
             print("[+] PE header in sections %s" % " ".join(res))
@@ -208,26 +194,14 @@ class PluginCheck(Plugin):
 
     def check_tls(self, pe):
         """Check if there is a TLS callback"""
-        callbacks = []
-        if (hasattr(pe, 'DIRECTORY_ENTRY_TLS') and
-            pe.DIRECTORY_ENTRY_TLS and
-            pe.DIRECTORY_ENTRY_TLS.struct and
-                pe.DIRECTORY_ENTRY_TLS.struct.AddressOfCallBacks):
-            callback_array_rva = pe.DIRECTORY_ENTRY_TLS.struct.AddressOfCallBacks - pe.OPTIONAL_HEADER.ImageBase
-            idx = 0
-            while True:
-                func = pe.get_dword_from_data(pe.get_data(callback_array_rva + 4 * idx, 4), 0)
-                if func == 0:
-                    break
-                callbacks.append(func)
-                idx += 1
+        callbacks = tls_callbacks(pe)
         if len(callbacks) > 0:
             if len(callbacks) == 1:
                 print("[+] TLS Callback: 0x%x" % callbacks[0])
             else:
                 print("[+] TLS Callbacks:")
                 for r in callbacks:
-                    print("\t- 0x%s" % r)
+                    print("\t- 0x%x" % r)
             return True
         return False
 
@@ -242,55 +216,29 @@ class PluginCheck(Plugin):
         return False
 
     def check_timestamp(self, pe):
-        date = datetime.datetime.utcfromtimestamp(pe.FILE_HEADER.TimeDateStamp)
-        if (date.year < 2005) or (date > datetime.datetime.now()):
+        date = compile_time(pe)
+        if (date.year < 2005) or (date > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)):
             print("[+] Suspicious timestamp : %s" % str(date))
             return True
         return False
 
-    def resource(self, pe, r, parents):
-        """Recursive printing of resources"""
-        if hasattr(r, "data"):
-            # Resource
-            offset = r.data.struct.OffsetToData
-            size = r.data.struct.Size
-            data = pe.get_memory_mapped_image()[offset:offset+size]
-            if data.startswith(b'\x4d\x5a\x90\x00\x03\x00'):
-                if r.name:
-                    name = '/'.join(parents) + '/' + str(r.name)
-                else:
-                    name = '/'.join(parents) + '/' + str(r.id)
-                print('[+] PE header in resource {}'.format(name))
-                return True
-            else:
-                return False
-        else:
-            # directory
-            parents = copy.copy(parents)
-            suspicious = False
-            if r.id is not None:
-                parents.append(str(r.id))
-            else:
-                name = r.name.string.decode('utf-8')
-                parents.append(name)
-                if name in self.resource_names:
-                    print("[+] Suspicious resource name: {} -> {}".format(
-                        name,
-                        self.resource_names[name])
-                    )
-                    suspicious = True
-            for r2 in r.directory.entries:
-                suspicious |= self.resource(pe, r2, parents)
-            return suspicious
-
     def check_pe_resource(self, pe) -> bool:
         """
-        Check if any resource starts with a PE header
+        Check if any resource starts with a PE header or has a suspicious name
         """
         suspicious = False
-        if hasattr(pe, 'DIRECTORY_ENTRY_RESOURCE'):
-            for r in pe.DIRECTORY_ENTRY_RESOURCE.entries:
-                suspicious |= self.resource(pe, r, [])
+        for parents, node in iter_resources(pe):
+            name = resource_node_name(node)
+            if node.is_data:
+                if resource_content(node).startswith(b'\x4d\x5a\x90\x00\x03\x00'):
+                    print('[+] PE header in resource {}'.format('/'.join(parents + [name])))
+                    suspicious = True
+            elif node.has_name and name in self.resource_names:
+                print("[+] Suspicious resource name: {} -> {}".format(
+                    name,
+                    self.resource_names[name])
+                )
+                suspicious = True
         return suspicious
 
     def check_yara(self, pe, data: bytes) -> None:
@@ -305,8 +253,8 @@ class PluginCheck(Plugin):
             print("[+] Yara matches:")
             for match in matches:
                 paddr = match.strings[0].instances[0].offset
-                section, vaddr = self.convert_physical_addr(pe, paddr)
-                if section:
+                section, vaddr = convert_physical_addr(pe, paddr)
+                if section is not None and vaddr is not None:
                     print("\t- {} at {} ({} - {})".format(
                         match.rule,
                         hex(paddr),
@@ -320,11 +268,11 @@ class PluginCheck(Plugin):
         print("Running checks on %s:" % args.PEFILE)
         suspicious = False
         suspicious |= self.check_abnormal_section_name(pe)
-        suspicious |= self.check_section_entropy(pe)
+        suspicious |= self.check_section_entropy(pe, data)
         suspicious |= self.check_known_suspicious_sections(pe)
         suspicious |= self.check_pe_size(pe, data)
         suspicious |= self.check_tls(pe)
-        suspicious |= self.check_pe_sections(pe)
+        suspicious |= self.check_pe_sections(pe, data)
         suspicious |= self.check_peid(data)
         suspicious |= self.check_imphash(pe)
         suspicious |= self.check_pe_resource(pe)

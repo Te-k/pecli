@@ -4,6 +4,9 @@ check:
 	ruff check .
 	mypy .
 
+test:
+	python3 -m pytest
+
 clean:
 	rm -rf $(PWD)/build $(PWD)/dist $(PWD)/pecli.egg-info
 

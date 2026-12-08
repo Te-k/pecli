@@ -1,18 +1,16 @@
 import argparse
-import os
-import sys
+import importlib
+import pkgutil
 
-import pefile
-
+import pecli.plugins
+from pecli.lib.utils import load_pe
 from pecli.plugins.base import Plugin
 
 
 def init_plugins():
-    plugin_dir = os.path.dirname(os.path.realpath(__file__)) + '/plugins'
-    plugin_files = [x[:-3] for x in os.listdir(plugin_dir) if x.endswith(".py")]
-    sys.path.insert(0, plugin_dir)
-    for plugin in plugin_files:
-        __import__(plugin)
+    # Import every module of the pecli.plugins package so plugins register
+    for module in pkgutil.iter_modules(pecli.plugins.__path__):
+        importlib.import_module("pecli.plugins." + module.name)
 
     PLUGINS = {}
     for plugin in Plugin.__subclasses__():
@@ -42,12 +40,14 @@ def main():
             try:
                 with open(args.PEFILE, 'rb') as f:
                     data = f.read()
-                pe = pefile.PE(data=data)
-                plugins[args.plugin].run(args, pe, data)
-            except pefile.PEFormatError:
-                print("Invalid PE file")
             except FileNotFoundError:
                 print("File not found")
+                return
+            pe = load_pe(data)
+            if pe is None:
+                print("Invalid PE file")
+                return
+            plugins[args.plugin].run(args, pe, data)
         else:
             plugins[args.plugin].run(args)
     else:

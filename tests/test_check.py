@@ -1,0 +1,50 @@
+from conftest import ALL_SAMPLES, CLI32, DOTNET, PYD, T64
+
+import pytest
+
+
+def test_check_entropy_single(pecli):
+    code, out = pecli("check", CLI32)
+    assert "[+] Suspicious section's entropy: .data - 0.280" in out
+    assert "Abnormal section names" not in out
+    assert "extra bytes" not in out
+    assert "Nothing suspicious found" not in out
+
+
+def test_check_entropy_multiple(pecli):
+    code, out = pecli("check", PYD)
+    assert "[+] Suspicious entropy in the following sections:" in out
+    assert "\t- .data - 0.910055" in out
+    assert "\t- .reloc - 0.763712" in out
+
+
+def test_check_abnormal_section_names(pecli):
+    code, out = pecli("check", T64)
+    assert "[+] Abnormal section names: .pdata\n" in out
+
+
+def test_check_overlay(pecli):
+    code, out = pecli("check", DOTNET)
+    assert "[+] 16016 extra bytes in the file" in out
+    assert "[+] Suspicious section's entropy: .reloc - 0.082" in out
+
+
+@pytest.mark.parametrize("sample", ALL_SAMPLES, ids=lambda x: x.name)
+def test_check_no_false_positive(pecli, sample):
+    code, out = pecli("check", sample)
+    assert out.startswith("Running checks on ")
+    for unexpected in ["TLS Callback", "PE header in", "PeID packer", "Known malicious sections",
+                       "Known suspicious import hash", "Suspicious resource name", "Yara matches"]:
+        assert unexpected not in out
+
+
+def test_check_pe_in_resource(pecli, tmp_path):
+    """Builds a PE file with an embedded PE in a resource by patching the manifest of cli-32.exe"""
+    data = bytearray(CLI32.read_bytes())
+    manifest_offset = 0x2a60
+    assert data[manifest_offset:manifest_offset + 5] == b"<?xml"
+    data[manifest_offset:manifest_offset + 6] = b"\x4d\x5a\x90\x00\x03\x00"
+    f = tmp_path / "embedded.exe"
+    f.write_bytes(bytes(data))
+    code, out = pecli("check", f)
+    assert "[+] PE header in resource 24/1/1033" in out

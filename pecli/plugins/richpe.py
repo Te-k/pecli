@@ -11,26 +11,16 @@ class PluginRichPE(Plugin):
         self.parser = parser
 
     def run(self, args, pe, data):
-        if pe.RICH_HEADER:
+        if pe.has_rich_header:
             info = get_richpe_info(pe)
             print("ProdId\tVersion\tCount\tProduct")
             for i in info:
-                if i['product']:
-                    print("{}\t{}\t{}\t{}".format(
-                            i['prodid'],
-                            i['version'],
-                            i['count'],
-                            i['product']
-                        )
-                    )
-                else:
-                    print("{}\t{}\t{}\t{}".format(
-                            i['prodid'],
-                            i['version'],
-                            i['count'],
-                            ""
-                        )
-                    )
+                print("{}\t{}\t{}\t{}".format(
+                    i['prodid'],
+                    i['version'],
+                    i['count'],
+                    i['product'] or ""
+                ))
             print("")
             print("RichPE Hash: {}".format(get_richpe_hash(pe)))
         else:

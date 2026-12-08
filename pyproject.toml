@@ -18,14 +18,18 @@ classifiers = [
     "Programming Language :: Python",
     "Programming Language :: Python :: 3",
 ]
-requires-python = ">=3.8"
+requires-python = ">=3.9"
 dependencies = [
-    "pefile",
+    "lief>=1.0.0",
     "yara-python",
     "python-magic",
     "ipython",
     "virustotal-api>=1.1.11",
+    "tomli>=1.1.0; python_version < '3.11'",
 ]
+
+[project.optional-dependencies]
+test = ["pytest"]
 
 [project.urls]
 Homepage = "https://github.com/Te-k/pecli"
@@ -46,6 +50,9 @@ select = ["E", "F", "B"]
 ignore = ["E501"]
 # Avoid trying to fix flake8-bugbear (`B`) violations.
 unfixable = ["B"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
 
 [tool.mypy]
 ignore_missing_imports = true

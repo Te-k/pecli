@@ -1,15 +1,12 @@
 #! /usr/bin/env python
 from pecli.lib.display import display_sections
+from pecli.lib.utils import pe_size
 from pecli.plugins.base import Plugin
 
 
 class PluginSize(Plugin):
     name = "checksize"
     description = "Check size of the PE file"
-
-    def get_pe_size(self, pe, verbose=True):
-        """Return the PE size obtained from the file itself"""
-        return max(map(lambda x: x.PointerToRawData + x.SizeOfRawData, pe.sections))
 
     def add_arguments(self, parser):
         parser.add_argument('--quiet', '-q', action='store_true', help='Quiet output')
@@ -19,9 +16,9 @@ class PluginSize(Plugin):
 
     def run(self, args, pe, data):
         if not args.quiet:
-            display_sections(pe)
+            display_sections(pe, data)
 
-        size = self.get_pe_size(pe)
+        size = pe_size(pe)
         if len(data) > size:
             print("%i bytes of extra data (%i while it should be %i)" % (
                 len(data) - size,
@@ -29,14 +26,12 @@ class PluginSize(Plugin):
                 size
             ))
             if args.write is not None:
-                fout = open(args.write, 'wb')
-                fout.write(data[:size])
-                fout.close()
+                with open(args.write, 'wb') as fout:
+                    fout.write(data[:size])
                 print('Correct PE dumped in %s' % args.write)
             if args.extra is not None:
-                fout = open(args.extra, 'wb')
-                fout.write(data[size:])
-                fout.close()
+                with open(args.extra, 'wb') as fout:
+                    fout.write(data[size:])
                 print('Dumped extra data in %s' % args.extra)
         else:
             if len(data) == size:
