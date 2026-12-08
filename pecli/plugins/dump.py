@@ -43,17 +43,23 @@ class PluginDump(Plugin):
 
     def run(self, args, pe, data):
         if args.section:
-            for s in pe.sections:
-                if args.section in section_name(s):
-                    if args.output is None:
-                        output = section_name(s)[1:]
-                    else:
-                        output = args.output
-                    with open(output, 'wb+') as f:
-                        f.write(section_data(s, data))
-                    print("Section %s written in %s" % (section_name(s), output))
-                    sys.exit(0)
-            print("Section not found")
+            # Exact name first (.text vs .textbss), then partial name
+            sections = [s for s in pe.sections if section_name(s) == args.section]
+            if len(sections) == 0:
+                sections = [s for s in pe.sections if args.section in section_name(s)]
+            if len(sections) == 0:
+                print("Section not found")
+                return
+            s = sections[0]
+            if args.output is None:
+                # Section names come from the file, keep them in the current directory
+                output = section_name(s).lstrip(".").replace("/", "_").replace("\\", "_") or "section"
+            else:
+                output = args.output
+            with open(output, 'wb+') as f:
+                f.write(section_data(s, data))
+            print("Section %s written in %s" % (section_name(s), output))
+            sys.exit(0)
         elif args.resource:
             search = args.resource.split("/")
             found = False

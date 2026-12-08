@@ -2,6 +2,7 @@
 import datetime
 import os
 
+import lief
 import yara
 
 from pecli.lib.utils import (compile_time, convert_physical_addr, get_imphash, iter_resources, pe_size,
@@ -27,12 +28,10 @@ class PluginCheck(Plugin):
         ".idlsym": "IDL Attributes (registered SEH)",
         ".impdata": "Alternative import section",
         ".orpc": "Code section inside rpcrt4.dll",
-        ".rodata": "Read-only data section",
         ".script": "Section containing script",
         ".stab" : "GHC (Haskell)",
         ".stabstr" : "GHC (Haskell)",
         ".sxdata" : "Registered Exception Handlers section",
-        ".xdata" : "Exception information section",
         "DGROUP" : "Legacy data group section",
         "BSS" : "Uninitialized Data section (Borland)",
         "CODE" : "Code section (Borland)",
@@ -50,7 +49,6 @@ class PluginCheck(Plugin):
         "DAStub" : "DAStub Dragon Armor protector",
         ".charmve" : "Added by the PIN tool",
         ".ecode": "Developed with  Easy Programming Language (EPL)",
-        ".edata": "Developed with  Easy Programming Language (EPL)",
         ".enigma1" : "Enigma Virtual Box protector",
         ".enigma2" : "Enigma Virtual Box protector",
         "!EPack" : "EPack packer",
@@ -115,7 +113,12 @@ class PluginCheck(Plugin):
         ".yP" : "Y0da Protector",
         ".y0da" : "Y0da Protector",
     }
-    normal_sections = [".text", ".rdata", ".data", ".rsrc", ".reloc"]
+    # Sections created by standard toolchains (MSVC, MinGW/GCC, clang)
+    normal_sections = [
+        ".text", ".rdata", ".data", ".rsrc", ".reloc",
+        ".pdata", ".idata", ".edata", ".tls", ".bss", ".CRT",
+        ".xdata", ".rodata", ".gfids", ".giats", ".00cfg", ".didat",
+    ]
     imphashes = {
         "25c0914e1e7dc7c3bb957d88e787a155": "Enigma VirtualBox"
     }
@@ -172,6 +175,10 @@ class PluginCheck(Plugin):
     def check_pe_size(self, pe, data):
         """Check for extra data in the PE file by comparing PE info and data size"""
         length = pe_size(pe)
+        # The Authenticode signature is stored after the sections, it is not extra data
+        cert = pe.data_directory(lief.PE.DataDirectory.TYPES.CERTIFICATE_TABLE)
+        if cert is not None and cert.rva >= length and cert.size > 0:
+            length = max(length, cert.rva + cert.size)
         if length < len(data):
             print("[+] %i extra bytes in the file" % (len(data) - length))
             return True
@@ -216,6 +223,9 @@ class PluginCheck(Plugin):
         return False
 
     def check_timestamp(self, pe):
+        if pe.is_reproducible_build:
+            # The timestamp is a hash of the content, not a date
+            return False
         date = compile_time(pe)
         if (date.year < 2005) or (date > datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)):
             print("[+] Suspicious timestamp : %s" % str(date))
@@ -241,14 +251,16 @@ class PluginCheck(Plugin):
                 suspicious = True
         return suspicious
 
-    def check_yara(self, pe, data: bytes) -> None:
+    def check_yara(self, pe, data: bytes) -> bool:
         yara_rules = data_path("other.yar")
         if not os.path.isfile(yara_rules):
             print("Problem accessing the yara database")
-            return
+            return False
 
         rules = yara.compile(filepath=yara_rules)
         matches = rules.match(data=data)
+        if len(matches) == 0:
+            return False
         if len(matches) > 0:
             print("[+] Yara matches:")
             for match in matches:
@@ -263,6 +275,7 @@ class PluginCheck(Plugin):
                     ))
                 else:
                     print("\t- {} at {}".format(match.rule, hex(paddr)))
+        return True
 
     def run(self, args, pe, data):
         print("Running checks on %s:" % args.PEFILE)
@@ -276,6 +289,7 @@ class PluginCheck(Plugin):
         suspicious |= self.check_peid(data)
         suspicious |= self.check_imphash(pe)
         suspicious |= self.check_pe_resource(pe)
-        self.check_yara(pe, data)
+        suspicious |= self.check_timestamp(pe)
+        suspicious |= self.check_yara(pe, data)
         if not suspicious:
             print("Nothing suspicious found")

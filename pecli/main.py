@@ -1,6 +1,7 @@
 import argparse
 import importlib
 import pkgutil
+import sys
 
 import pecli.plugins
 from pecli.lib.utils import load_pe
@@ -42,14 +43,19 @@ def main():
                     data = f.read()
             except FileNotFoundError:
                 print("File not found")
-                return
+                sys.exit(1)
             pe = load_pe(data)
             if pe is None:
                 print("Invalid PE file")
-                return
+                sys.exit(1)
             plugins[args.plugin].run(args, pe, data)
         else:
-            plugins[args.plugin].run(args)
+            # These plugins open the file themselves
+            try:
+                plugins[args.plugin].run(args)
+            except FileNotFoundError as e:
+                print("File not found: {}".format(e.filename))
+                sys.exit(1)
     else:
         parser.print_help()
 

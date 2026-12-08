@@ -78,8 +78,12 @@ def compile_time(pe: lief.PE.Binary) -> datetime.datetime:
 
 
 def pe_size(pe: lief.PE.Binary) -> int:
-    """Return the PE size obtained from the section headers"""
-    return max(s.pointerto_raw_data + s.sizeof_raw_data for s in pe.sections)
+    """
+    Return the PE size obtained from the headers: end of the last section,
+    or end of the headers for a PE without sections
+    """
+    return max([pe.optional_header.sizeof_headers] +
+               [s.pointerto_raw_data + s.sizeof_raw_data for s in pe.sections])
 
 
 def tls_callbacks(pe: lief.PE.Binary) -> List[int]:
@@ -94,7 +98,7 @@ def convert_physical_addr(pe: lief.PE.Binary, addr: int) -> Tuple[Optional[str],
     Convert a physical address into its section name and virtual address
     """
     for s in pe.sections:
-        if (addr >= s.pointerto_raw_data) and (addr <= s.pointerto_raw_data + s.sizeof_raw_data):
+        if s.pointerto_raw_data <= addr < s.pointerto_raw_data + s.sizeof_raw_data:
             vaddr = pe.optional_header.imagebase + addr - s.pointerto_raw_data + s.virtual_address
             return (section_name(s), vaddr)
     return (None, None)
@@ -104,7 +108,9 @@ def search_section_va(pe: lief.PE.Binary, address: int) -> Optional[str]:
     """Return the name of the section containing the virtual address (None if not found)"""
     imagebase = pe.optional_header.imagebase
     for s in pe.sections:
-        if (imagebase + s.virtual_address) <= address <= (imagebase + s.virtual_address + s.virtual_size):
+        # The loader uses SizeOfRawData when VirtualSize is 0
+        size = s.virtual_size or s.sizeof_raw_data
+        if imagebase + s.virtual_address <= address < imagebase + s.virtual_address + size:
             return section_name(s)
     return None
 

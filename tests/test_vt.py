@@ -14,11 +14,13 @@ from pecli.main import init_plugins
 class FakeVT:
     """Fake VirusTotal API recording the searches done"""
     instances: list = []
+    # Report returned by get_file_report, None for "file not in VT"
+    next_report = None
 
-    def __init__(self, apikey, report=None):
+    def __init__(self, apikey):
         self.apikey = apikey
         self.queries = []
-        self.report = report or {"response_code": 200, "results": {"response_code": 0}}
+        self.report = FakeVT.next_report or {"response_code": 200, "results": {"response_code": 0}}
         FakeVT.instances.append(self)
 
     def get_file_report(self, sha256):
@@ -34,6 +36,7 @@ def vt_module(tmp_path, monkeypatch):
     """Use a temporary HOME, replace the VT API with a fake one and disable prompts"""
     monkeypatch.setenv("HOME", str(tmp_path))
     FakeVT.instances = []
+    FakeVT.next_report = None
     plugins = init_plugins()
     module = sys.modules[type(plugins["vt"]).__module__]
     monkeypatch.setattr(module, "PrivateApi", FakeVT)
@@ -164,3 +167,31 @@ def test_vt_similar_public_api(pecli, vt_home):
     code, out = pecli("vt", "similar", T64)
     assert code == 1
     assert "you need a private VT access" in out
+
+
+def test_vt_similar_api_error(pecli, vt_home):
+    """Errors from the API (quota, invalid key...) are reported instead of crashing"""
+    pecli("vt", "config", "KEY123")
+    FakeVT.next_report = {"error": "API quota exceeded", "response_code": 204}
+    code, out = pecli("vt", "similar", T64)
+    assert code == 1
+    assert "Error with the request (response code 204): API quota exceeded" in out
+
+
+def test_vt_similar_partial_report(pecli, vt_home):
+    """File known by VT, .NET without TypeLib, no vhash and no debug info"""
+    pecli("vt", "config", "KEY123")
+    FakeVT.next_report = {"response_code": 200, "results": {
+        "response_code": 1, "permalink": "https://vt/file", "authentihash": "AUTH",
+        "additional_info": {"pe-imphash": "IMP", "netguids": {"mvid": "MVID"}}}}
+    code, out = pecli("vt", "similar", DOTNET)
+    assert "File identified in VT: https://vt/file" in out
+    assert FakeVT.instances[0].queries == ['imphash:"IMP"', 'authentihash:"AUTH"', 'netguid:"MVID"']
+
+
+def test_vt_config_ignores_keys_in_tables(pecli, vt_home):
+    """Only the top-level apikey is changed, not one in a table"""
+    (vt_home / ".vt.toml").write_text('proxy = "p"\n[profile]\napikey = "TABLE"\n')
+    pecli("vt", "config", "NEW")
+    assert read_toml(vt_home / ".vt.toml") == {
+        "proxy": "p", "apikey": "NEW", "profile": {"apikey": "TABLE"}}

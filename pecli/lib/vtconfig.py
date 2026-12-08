@@ -63,19 +63,20 @@ def _set_key(content: str, key: str, value: Optional[str]) -> str:
     Set (or remove if value is None) a top-level key in a TOML document,
     keeping everything else in the file untouched
     """
+    # Top-level keys are the ones defined before the first [table]
+    table = re.search(r"^[ \t]*\[", content, re.MULTILINE)
+    split = table.start() if table else len(content)
+    top, tables = content[:split], content[split:]
+
     pattern = re.compile(r"^[ \t]*{}[ \t]*=.*$\n?".format(re.escape(key)), re.MULTILINE)
     if value is None:
-        return pattern.sub("", content)
+        return pattern.sub("", top) + tables
     line = "{} = {}\n".format(key, _toml_string(value))
-    if pattern.search(content):
-        return pattern.sub(lambda m: line, content, count=1)
-    # Top-level keys have to be defined before any table
-    table = re.search(r"^[ \t]*\[", content, re.MULTILINE)
-    if table:
-        return content[:table.start()] + line + content[table.start():]
-    if content and not content.endswith("\n"):
-        content += "\n"
-    return content + line
+    if pattern.search(top):
+        return pattern.sub(lambda m: line, top, count=1) + tables
+    if top and not top.endswith("\n"):
+        top += "\n"
+    return top + line + tables
 
 
 def write_config(apikey: str, api_type: str = "private") -> str:

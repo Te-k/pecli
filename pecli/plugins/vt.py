@@ -134,7 +134,11 @@ class PluginVirusTotal(Plugin):
                     sha256 = m.hexdigest()
                     # Check if this PE file is in VT first
                     response = vt.get_file_report(sha256)
-                    if response["results"]["response_code"] == 0:
+                    if response.get("response_code") != 200 or "results" not in response:
+                        print("Error with the request (response code {}): {}".format(
+                            response.get("response_code"), response.get("error", "")))
+                        sys.exit(1)
+                    if response["results"].get("response_code") == 0:
                         print("File not in VT, computing imphash only")
                         pe = load_pe(data)
                         if pe is None:
@@ -155,30 +159,26 @@ class PluginVirusTotal(Plugin):
                             dotnet_mvid = res.get("mvid")
                             dotnet_typelib = res.get("typelib_id")
                     else:
-                        print("File identified in VT: {}".format(response['results']['permalink']))
-                        vhash = response['results']['vhash']
-                        authentihash = response['results']['authentihash']
-                        imphash = response['results']['additional_info']["pe-imphash"]
-                        dbg_guid = None
-                        dbg_filename = None
-                        if "pe-debug" in response['results']['additional_info']:
-                            if "codeview" in response['results']['additional_info']["pe-debug"][0]:
-                                if "guid" in response['results']['additional_info']["pe-debug"][0]["codeview"]:
-                                    dbg_guid = response['results']['additional_info']["pe-debug"][0]["codeview"]["guid"]
-                                if "name" in response['results']['additional_info']["pe-debug"][0]["codeview"]:
-                                    dbg_filename = response['results']['additional_info']['pe-debug'][0]['codeview']['name']  # noqa: E501
-
-                        if "netguids" in response['results']['additional_info']:
-                            dotnet_mvid = response['results']['additional_info']['netguids']['mvid']
-                            dotnet_typelib = response['results']['additional_info']['netguids']['typelib_id']
-                        else:
-                            dotnet_mvid = None
-                            dotnet_typelib = None
+                        results = response['results']
+                        print("File identified in VT: {}".format(results.get('permalink')))
+                        # All these fields are optional in VT reports
+                        vhash = results.get('vhash')
+                        authentihash = results.get('authentihash')
+                        additional_info = results.get('additional_info', {})
+                        imphash = additional_info.get("pe-imphash")
+                        pe_debug = additional_info.get("pe-debug") or [{}]
+                        codeview = pe_debug[0].get("codeview", {})
+                        dbg_guid = codeview.get("guid")
+                        dbg_filename = codeview.get("name")
+                        netguids = additional_info.get("netguids", {})
+                        dotnet_mvid = netguids.get("mvid")
+                        dotnet_typelib = netguids.get("typelib_id")
 
                     # Start with imphash
-                    print("# Searching for imphash: {}".format(imphash))
-                    res = vt.file_search('imphash:"{}"'.format(imphash))
-                    self.print_results(res, sha256)
+                    if imphash:
+                        print("# Searching for imphash: {}".format(imphash))
+                        res = vt.file_search('imphash:"{}"'.format(imphash))
+                        self.print_results(res, sha256)
                     # authentihash
                     if authentihash:
                         print("# Searching for authentihash: {}".format(authentihash))

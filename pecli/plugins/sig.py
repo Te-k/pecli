@@ -1,7 +1,10 @@
 #! /usr/bin/env python
+import struct
+import sys
+
 import lief
 
-from pecli.lib.utils import load_pe
+from pecli.lib.utils import data_directory_rva, load_pe
 from pecli.plugins.base import Plugin
 
 
@@ -33,7 +36,38 @@ class PluginSig(Plugin):
         """
         File offset of the certificate table (0 if the file is not signed)
         """
-        return pe.data_directory(lief.PE.DataDirectory.TYPES.CERTIFICATE_TABLE).rva
+        return data_directory_rva(pe, lief.PE.DataDirectory.TYPES.CERTIFICATE_TABLE)
+
+    def extract_signature(self, pe, data):
+        """
+        Return the PKCS#7 signature of the first WIN_CERTIFICATE entry
+        of the certificate table, None if it is invalid
+        """
+        directory = pe.data_directory(lief.PE.DataDirectory.TYPES.CERTIFICATE_TABLE)
+        address, table_size = directory.rva, directory.size
+        if address + 8 > len(data):
+            return None
+        # WIN_CERTIFICATE: dwLength (including this 8 bytes header), wRevision, wCertificateType
+        length = struct.unpack("<I", data[address:address + 4])[0]
+        if length < 8 or length > table_size:
+            return None
+        signature = data[address + 8:address + length]
+        # The entry is padded to 8 bytes, only keep the DER encoded PKCS#7
+        der_size = self.der_size(signature)
+        if der_size is not None and der_size <= len(signature):
+            return signature[:der_size]
+        return signature
+
+    def der_size(self, der):
+        """Size of a DER encoded structure from its header, None if invalid"""
+        if len(der) < 2:
+            return None
+        if der[1] & 0x80 == 0:
+            return 2 + der[1]
+        n = der[1] & 0x7f
+        if n == 0 or len(der) < 2 + n:
+            return None
+        return 2 + n + int.from_bytes(der[2:2 + n], "big")
 
     def run(self, args):
         if hasattr(args, 'subcommand'):
@@ -59,10 +93,13 @@ class PluginSig(Plugin):
                 if address == 0:
                     print('This PE file is not signed')
                 else:
-                    # Skip the WIN_CERTIFICATE header (length, revision, type)
-                    signature = data[address+8:]
+                    signature = self.extract_signature(pe, data)
+                    if signature is None:
+                        print('Invalid certificate table')
+                        sys.exit(1)
                     with open(output, 'wb+') as f:
                         f.write(signature)
+                    print('Signature written in {}'.format(output))
             else:
                 self.parser.print_help()
         else:

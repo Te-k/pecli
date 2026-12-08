@@ -103,7 +103,11 @@ def get_guid(pe, file_data):
             current_offset += 8
             name = ""
             while "\x00" not in name:
-                name += i[current_offset:current_offset + 4].decode('utf-8')
+                chunk = i[current_offset:current_offset + 4]
+                if len(chunk) == 0:
+                    # Truncated metadata, the stream name never ends
+                    return {}
+                name += chunk.decode('utf-8')
                 current_offset += 4
             name = name.strip("\x00")
             # print "{0} at {1}, {2} bytes".format(name, offset, size)

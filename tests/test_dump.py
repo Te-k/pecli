@@ -1,6 +1,6 @@
 import hashlib
 
-from conftest import CLI32, T64
+from conftest import CLI32, T64, rename_section
 
 
 def md5(path):
@@ -19,6 +19,32 @@ def test_dump_section_default_name(pecli, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     code, out = pecli("dump", "-s", ".reloc", T64)
     assert md5(tmp_path / "reloc") == "ebf43775376785bfec14a5ba3dcd7e99"
+
+
+def test_dump_section_exact_name_first(pecli, tmp_path, make_sample):
+    """With .textbss before .text (MSVC debug builds), -s .text dumps .text"""
+    def rename(data):
+        rename_section(data, ".text", ".textbss")
+        rename_section(data, ".rdata", ".text")
+    sample = make_sample(CLI32, rename)
+    out_file = tmp_path / "text.bin"
+    pecli("dump", "-s", ".text", "-o", out_file, sample)
+    # content of the former .rdata section
+    assert md5(out_file) == "895d3b926c619e458ae797c26bf5594f"
+
+
+def test_dump_section_partial_name(pecli, tmp_path):
+    out_file = tmp_path / "rsrc.bin"
+    code, out = pecli("dump", "-s", "rsr", "-o", out_file, CLI32)
+    assert "Section .rsrc written in" in out
+    assert md5(out_file) == "4dde323af9808a00b376d6895922dc1f"
+
+
+def test_dump_section_default_name_without_dot(pecli, tmp_path, monkeypatch, make_sample):
+    sample = make_sample(CLI32, lambda d: rename_section(d, ".rdata", "UPX1"))
+    monkeypatch.chdir(tmp_path)
+    pecli("dump", "-s", "UPX1", sample)
+    assert md5(tmp_path / "UPX1") == "895d3b926c619e458ae797c26bf5594f"
 
 
 def test_dump_section_not_found(pecli, tmp_path):
