@@ -20,6 +20,19 @@ cd pecli
 pip install .
 ```
 
+### Note on yara-python and recent Python versions
+
+[yara-python](https://pypi.org/project/yara-python/) (version 4.5.4) only publishes prebuilt wheels up to Python 3.13. On newer Python versions, pip has to compile it from source, and this build fails if your system has OpenSSL 4 (`incomplete definition of type 'ASN1_STRING'` errors), because yara's code is not yet compatible with it.
+
+If you hit this issue, either:
+* Use Python 3.13 or older, or
+* Install OpenSSL 3 and build yara-python against it, for instance on macOS with Homebrew:
+```
+brew install openssl@3
+CFLAGS="-I$(brew --prefix openssl@3)/include" LDFLAGS="-L$(brew --prefix openssl@3)/lib" pip install yara-python
+pip install pecli
+```
+
 ## How to
 
 PEcli works with plugins, like `pecli PLUGIN FILE`

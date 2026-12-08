@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "pecli"
+version = "0.1.4"
+description = "Another PE info tool"
+readme = "README.md"
+authors = [{ name = "Tek", email = "tek@randhome.io" }]
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["security", "malware"]
+classifiers = [
+    "Development Status :: 5 - Production/Stable",
+    "Intended Audience :: Information Technology",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python",
+    "Programming Language :: Python :: 3",
+]
+requires-python = ">=3.8"
+dependencies = [
+    "pefile",
+    "yara-python",
+    "python-magic",
+    "ipython",
+    "virustotal-api>=1.1.11",
+]
+
+[project.urls]
+Homepage = "https://github.com/Te-k/pecli"
+
+[project.scripts]
+pecli = "pecli.main:main"
+
+[tool.setuptools.packages.find]
+include = ["pecli*"]
+
+[tool.setuptools.package-data]
+"pecli.data" = ["*.yar", "*.txt"]
+
+[tool.ruff.lint]
+# Enable flake8-bugbear (`B`) rules.
+select = ["E", "F", "B"]
+# Never enforce `E501` (line length violations).
+ignore = ["E501"]
+# Avoid trying to fix flake8-bugbear (`B`) violations.
+unfixable = ["B"]
+
+[tool.mypy]
+ignore_missing_imports = true
+exclude = ["^build/", "^dist/", "venv/"]

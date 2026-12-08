@@ -1,14 +1,14 @@
 PWD = $(shell pwd)
 
 check:
-	flake8 .
 	ruff check .
+	mypy .
 
 clean:
 	rm -rf $(PWD)/build $(PWD)/dist $(PWD)/pecli.egg-info
 
 dist:
-	python3 setup.py sdist bdist_wheel
+	python3 -m build
 
 upload:
 	python3 -m twine upload dist/*
