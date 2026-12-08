@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pecli"
-version = "0.1.4"
+version = "0.1.5"
 description = "Another PE info tool"
 readme = "README.md"
 authors = [{ name = "Tek", email = "tek@randhome.io" }]
