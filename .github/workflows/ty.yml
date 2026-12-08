@@ -16,7 +16,8 @@ jobs:
           # yara-python only publishes wheels up to Python 3.13
           python-version: "3.13"
       - name: Install dependencies
-        # Dependencies are needed for ty to resolve their types (lief...)
-        run: pip install . ty
+        # Dependencies are needed for ty to resolve their types (lief...),
+        # including the test ones as tests/ is checked too (pytest)
+        run: pip install ".[test]" ty
       - name: ty
         run: ty check --python "$(which python)"

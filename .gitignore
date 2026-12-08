@@ -1,6 +1,8 @@
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[cod]
+# PE test samples (*.pyd would otherwise be ignored by *.py[cod])
+!tests/samples/*.pyd
 *$py.class
 *.swp
 
